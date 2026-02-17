@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1" name="viewport"/>
+    <title>Minow Admin</title>
+    <link href="/minow/admin/assets/css/admin.css" rel="stylesheet"/>
+
+</head>
+<body>
+<div class="layout">
+    <div class="panel hero-panel">
+        <div aria-hidden="true" class="hero-playground" id="hero-playground">
+            <div class="hero-yarn" id="hero-yarn"></div>
+            <div class="hero-cat projection-right state-idle" id="hero-cat">
+                <span aria-hidden="true" class="cat-sprite"></span>
+            </div>
+        </div>
+        <div class="header">
+            <div>
+                <h1>Minow Admin</h1>
+                <div class="muted">Схема v3: управление rules schema, datasets и просмотр трафика.</div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <span class="tag mono">/minow/admin</span>
+                <button id="open-rule-modal">Создать Rule / Listen (окно)</button>
+                <button class="secondary" id="refresh-all">Обновить всё</button>
+            </div>
+        </div>
+        <div class="muted" style="margin-top:4px;">
+            Cat sprites by Krystsina Staselovich (CC BY 4.0), source:
+            <a href="https://opengameart.org/content/gray-cat-asset-pack" rel="noopener noreferrer" target="_blank">OpenGameArt</a>
+        </div>
+
+        <div class="status-strip">
+            <div class="status-card">
+                <div class="label">Health</div>
+                <div class="value" id="health-value">-</div>
+            </div>
+            <div class="status-card">
+                <div class="label">Schema Version</div>
+                <div class="value" id="schema-version-value">-</div>
+            </div>
+            <div class="status-card">
+                <div class="label">Routes</div>
+                <div class="value" id="routes-count-value">-</div>
+            </div>
+            <div class="status-card">
+                <div class="label">Listen Taps</div>
+                <div class="value" id="listen-count-value">-</div>
+            </div>
+            <div class="status-card">
+                <div class="label">Catalog Actions</div>
+                <div class="value" id="actions-count-value">-</div>
+            </div>
+            <div class="status-card">
+                <div class="label">Datasets</div>
+                <div class="value" id="datasets-count-value">-</div>
+            </div>
+        </div>
+
+        <div class="hero-bottom">
+            <div class="out" id="top-out"></div>
+            <div aria-hidden="true" class="hero-nap" id="hero-nap"></div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h2>Schema Buffer</h2>
+        <div class="muted">Буфер хранит schema patch. Apply отправляет <span class="mono">POST /minow/admin/rules/replace</span>
+            (merge с текущей схемой).
+        </div>
+
+        <div class="grid-2" style="margin-top:10px;">
+            <div>
+                <label for="schema-next-version">Next Version</label>
+                <input id="schema-next-version" min="1" type="number" value="1"/>
+            </div>
+            <div>
+                <label for="schema-routes-count">Current Routes / Listen</label>
+                <input id="schema-routes-count" readonly type="text" value="-"/>
+            </div>
+        </div>
+
+        <label for="schema-json" style="margin-top:8px;">Rules Schema JSON</label>
+        <textarea id="schema-json" style="min-height:260px;"></textarea>
+
+        <div class="btn-row">
+            <button id="apply-schema">Apply schema</button>
+            <button class="secondary" id="load-schema">Load current schema</button>
+            <button class="warn" id="clear-schema">Reset to empty schema</button>
+        </div>
+        <div class="out" id="schema-out"></div>
+    </div>
+
+
+    <div class="grid-2">
+        <div class="panel">
+            <h2>Dataset Builder</h2>
+            <div class="muted">CRUD datasets для dataset lookup в MOCK action.</div>
+
+            <label for="dataset-id">Dataset ID</label>
+            <input id="dataset-id" placeholder="http_responses" type="text"/>
+
+            <div class="grid-2" style="margin-top:8px;">
+                <div>
+                    <label for="dataset-item-key">Item key</label>
+                    <input id="dataset-item-key" placeholder="tenant=qa|order_id=42|variant=fallback" type="text"/>
+                </div>
+                <div>
+                    <label for="dataset-item-value">Item value (JSON)</label>
+                    <textarea id="dataset-item-value"
+                              style="min-height:64px;">{"status":200,"json":{"ok":true}}</textarea>
+                </div>
+            </div>
+
+            <div class="btn-row">
+                <button id="dataset-add-item">Add/update item in draft</button>
+                <button class="ghost" id="dataset-remove-item">Remove key from draft</button>
+                <button class="warn" id="dataset-clear-draft">Clear draft</button>
+            </div>
+
+            <label for="dataset-json" style="margin-top:8px;">Dataset draft JSON</label>
+            <textarea id="dataset-json">{}</textarea>
+
+            <div class="btn-row">
+                <button id="upsert-dataset">Upsert dataset</button>
+                <button class="secondary" id="get-dataset">Get dataset</button>
+                <button class="warn" id="delete-dataset">Delete dataset</button>
+            </div>
+
+            <div class="muted" style="margin-top:8px;">Known datasets</div>
+            <div class="out" id="dataset-ids" style="max-height:140px;"></div>
+            <div class="out" id="datasets-out"></div>
+        </div>
+
+        <div class="panel">
+            <h2>Трафик и LISTEN</h2>
+            <div class="grid-4" style="margin-top:8px;">
+                <div>
+                    <label>EventLog queue</label>
+                    <input id="eventlog-queue-value" readonly type="text" value="-"/>
+                </div>
+                <div>
+                    <label>Queue max</label>
+                    <input id="eventlog-queue-max-value" readonly type="text" value="-"/>
+                </div>
+                <div>
+                    <label>Dropped</label>
+                    <input id="eventlog-dropped-value" readonly type="text" value="-"/>
+                </div>
+                <div>
+                    <label>Worker</label>
+                    <input id="eventlog-worker-value" readonly type="text" value="-"/>
+                </div>
+            </div>
+            <div class="grid-2" style="margin-top:8px; align-items:end;">
+                <div>
+                    <label for="request-limit">Trace limit</label>
+                    <input id="request-limit" min="1" type="number" value="30"/>
+                </div>
+                <div>
+                    <button class="secondary" id="load-traffic" style="width:100%;">Обновить EventLog</button>
+                </div>
+            </div>
+            <div class="event-tree" id="event-tree-out"></div>
+
+            <div class="muted" style="margin-top:8px;">LISTEN events</div>
+            <div class="grid-2" style="margin-top:6px; align-items:end;">
+                <div>
+                    <label for="listen-limit">Listen limit</label>
+                    <input id="listen-limit" min="1" type="number" value="30"/>
+                </div>
+                <div>
+                    <button class="secondary" id="load-listen" style="width:100%;">Обновить LISTEN</button>
+                </div>
+            </div>
+            <div class="out" id="listen-out"></div>
+        </div>
+    </div>
+</div>
+
+<datalist id="actions-catalog-list"></datalist>
+<datalist id="dataset-list"></datalist>
+<datalist id="mutator-list"></datalist>
+<datalist id="machine-list"></datalist>
+
+<div aria-hidden="true" class="modal" id="rule-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h2>Конструктор Rule / Listen</h2>
+                <div class="muted">Поля соответствуют docs/current/rules_matchers_schema_spec_ru.md. Можно добавить в
+                    buffer и применить через rules/replace.
+                </div>
+            </div>
+            <button class="secondary" id="close-rule-modal">Закрыть</button>
+        </div>
+
+        <div class="grid-4">
+            <div>
+                <label for="modal-entry-type">Entry type</label>
+                <select id="modal-entry-type">
+                    <option selected value="route">route</option>
+                    <option value="listen">listen_tap</option>
+                </select>
+            </div>
+            <div>
+                <label for="modal-entry-id">ID (optional)</label>
+                <input id="modal-entry-id" placeholder="flow_orders (or leave empty for auto UUID)" type="text"/>
+            </div>
+            <div>
+                <label for="modal-methods">Methods (CSV)</label>
+                <input id="modal-methods" placeholder="POST,GET" type="text" value="POST"/>
+            </div>
+            <div>
+                <label for="modal-path">Path</label>
+                <input id="modal-path" placeholder="^~ /api/orders/" type="text" value="^~ /api/orders/"/>
+            </div>
+        </div>
+
+        <div class="section" id="modal-route-only">
+            <div class="section-title">Request Match</div>
+
+            <div class="grid-2">
+                <div>
+                    <label>Header matchers</label>
+                    <div class="row-list" id="modal-header-matchers"></div>
+                    <div class="btn-row">
+                        <button class="secondary" id="add-header-matcher" type="button">+ Header matcher</button>
+                    </div>
+                </div>
+                <div>
+                    <label>Query matchers</label>
+                    <div class="row-list" id="modal-query-matchers"></div>
+                    <div class="btn-row">
+                        <button class="secondary" id="add-query-matcher" type="button">+ Query matcher</button>
+                    </div>
+                </div>
+            </div>
+
+            <label for="modal-body-matcher-json" style="margin-top:8px;">Body matcher (JSON, optional)</label>
+            <textarea id="modal-body-matcher-json" placeholder='{"mode":"all","predicates":[{"kind":"json","path":"order.id","exists":true,"bind":"order_id"}]}'
+                      style="min-height:84px;"></textarea>
+
+            <div class="sep"></div>
+
+            <div class="section-title">Variables</div>
+            <div class="row-list" id="modal-variables"></div>
+            <div class="btn-row">
+                <button class="secondary" id="add-variable" type="button">+ Variable</button>
+            </div>
+
+            <div class="sep"></div>
+
+            <div class="section-title">Actions</div>
+            <div class="row-list" id="modal-actions"></div>
+            <div class="btn-row">
+                <button class="secondary" id="add-action" type="button">+ Action</button>
+            </div>
+        </div>
+
+        <div class="section" id="modal-listen-only" style="display:none;">
+            <div class="section-title">Listen capture</div>
+            <div class="grid-2">
+                <div>
+                    <label for="modal-listen-request-body">capture.request_body</label>
+                    <select id="modal-listen-request-body">
+                        <option selected value="true">true</option>
+                        <option value="false">false</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="modal-listen-response-body">capture.response_body</label>
+                    <select id="modal-listen-response-body">
+                        <option selected value="true">true</option>
+                        <option value="false">false</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="btn-row" style="margin-top:12px;">
+            <button id="modal-add-buffer">Добавить в schema buffer</button>
+            <button class="secondary" id="modal-apply">Добавить и применить</button>
+            <button class="ghost" id="modal-reset">Сбросить форму</button>
+            <button class="warn" id="modal-cancel">Закрыть</button>
+        </div>
+        <div class="out" id="modal-out"></div>
+    </div>
+</div>
+
+<script src="/minow/admin/assets/js/cat_scenarios.js"></script>
+<script src="/minow/admin/assets/js/cat_hunt_modes.js"></script>
+<script src="/minow/admin/assets/js/cat.js"></script>
+<script src="/minow/admin/assets/js/admin.js"></script>
+
+</body>
+</html>

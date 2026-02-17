@@ -1,0 +1,33 @@
+{
+  "name": "exact redirect rule",
+  "rules_version": 1,
+  "rules": [
+    {
+      "action": "REDIRECT",
+      "http_request": {
+        "matcher": {
+          "location": "/api/legacy",
+          "location_type": "EXACT_MATCH",
+          "method": "GET"
+        }
+      },
+      "location": "https://example.org/new",
+      "status_code": 308
+    }
+  ],
+  "requests": [
+    {
+      "name": "redirect from legacy path",
+      "request": {
+        "method": "GET",
+        "path": "/api/legacy"
+      },
+      "expect": {
+        "status_code": 308,
+        "headers": {
+          "location": "https://example.org/new"
+        }
+      }
+    }
+  ]
+}

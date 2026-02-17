@@ -1,0 +1,114 @@
+{
+  "name": "mock routing by json predicate with fallback",
+  "rules_version": 1,
+  "rules": [
+    {
+      "action": "MOCK",
+      "http_request": {
+        "matcher": {
+          "path": "/api/users",
+          "method": "POST"
+        },
+        "body_predicates": {
+          "allow_materialization": true,
+          "mode": "all",
+          "predicates": [
+            {
+              "kind": "json",
+              "path_engine": "JSONPointer",
+              "path": "/user/id",
+              "rule_engine": "JsonLogic",
+              "rule": {
+                "==": [
+                  {
+                    "var": "@"
+                  },
+                  42
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "response_id": "user_42"
+    },
+    {
+      "action": "MOCK",
+      "http_request": {
+        "matcher": {
+          "path": "/api/users",
+          "method": "POST"
+        }
+      },
+      "response_id": "user_default"
+    }
+  ],
+  "mock_responses": [
+    {
+      "response_id": "user_42",
+      "status_code": 200,
+      "content_type": "application/json",
+      "body_json": {
+        "result": "user-42"
+      }
+    },
+    {
+      "response_id": "user_default",
+      "status_code": 200,
+      "content_type": "application/json",
+      "body_json": {
+        "result": "default"
+      }
+    }
+  ],
+  "requests": [
+    {
+      "name": "user 42 matches specific rule",
+      "request": {
+        "method": "POST",
+        "path": "/api/users",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body_json": {
+          "user": {
+            "id": 42
+          }
+        }
+      },
+      "expect": {
+        "status_code": 200,
+        "headers_contains": {
+          "content-type": "application/json"
+        },
+        "body_json": {
+          "result": "user-42"
+        }
+      }
+    },
+    {
+      "name": "other user hits fallback rule",
+      "request": {
+        "method": "POST",
+        "path": "/api/users",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body_json": {
+          "user": {
+            "id": 7
+          }
+        }
+      },
+      "expect": {
+        "status_code": 200,
+        "headers_contains": {
+          "content-type": "application/json"
+        },
+        "body_json": {
+          "result": "default"
+        }
+      }
+    }
+  ]
+}

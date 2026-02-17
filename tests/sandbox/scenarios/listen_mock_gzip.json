@@ -1,0 +1,74 @@
+{
+  "name": "listen + mock with gzip request",
+  "rules_version": 1,
+  "rules": [
+    {
+      "action": "LISTEN",
+      "http_request": {
+        "matcher": {
+          "location": "/api/listen-mock",
+          "location_type": "EXACT_MATCH",
+          "method": "POST"
+        }
+      },
+      "capture_request_body": true
+    },
+    {
+      "action": "MOCK",
+      "http_request": {
+        "matcher": {
+          "path": "/api/listen-mock",
+          "method": "POST"
+        }
+      },
+      "response_id": "listen_mock_ok"
+    }
+  ],
+  "mock_responses": [
+    {
+      "response_id": "listen_mock_ok",
+      "status_code": 201,
+      "content_type": "application/json",
+      "body_json": {
+        "ok": true,
+        "source": "mock"
+      }
+    }
+  ],
+  "requests": [
+    {
+      "name": "post compressed body",
+      "request": {
+        "method": "POST",
+        "path": "/api/listen-mock",
+        "headers": {
+          "content-type": "application/json",
+          "content-encoding": "gzip"
+        },
+        "body_base64": "H4sIAAAAAAAC/6tWys7MS1GyUsrJLC5JzVPSUcpTsjKsBQB7Vv4HFwAAAA=="
+      },
+      "expect": {
+        "status_code": 201,
+        "headers_contains": {
+          "content-type": "application/json"
+        },
+        "body_json": {
+          "ok": true,
+          "source": "mock"
+        }
+      }
+    }
+  ],
+  "listen_expect": {
+    "min_count": 1,
+    "events": [
+      {
+        "path": "/api/listen-mock",
+        "method": "POST",
+        "body_size": 23,
+        "has_spool_file": true,
+        "body_preview_contains": "\"kind\":\"listen\""
+      }
+    ]
+  }
+}

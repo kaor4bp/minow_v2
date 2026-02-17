@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package minow.datapipeline.v1;
+
+import "google/protobuf/struct.proto";
+
+message RuleSpec {
+    string rule_id = 1;
+    GroupSpec group = 2;
+    bool allow_materialize = 3;
+}
+
+message GroupSpec {
+    enum Mode {
+        MODE_UNSPECIFIED = 0;
+        MODE_ALL = 1;
+        MODE_ANY = 2;
+    }
+
+    message Item {
+        oneof node {
+            PredicateNode predicate = 1;
+            GroupSpec group = 2;
+        }
+    }
+
+    Mode mode = 1;
+    repeated Item items = 2;
+}
+
+message PredicateNode {
+    string kind = 1;
+    string path_engine = 2;
+    string path = 3;
+    string rule_engine = 4;
+    google.protobuf.Value rule = 5;
+}
+
+message JsonMutationSpec {
+    map<string, google.protobuf.Value> set = 1;
+    repeated string remove = 2;
+}
+
+message JsonOutputSpec {
+    string charset = 1;
+    string content_encoding = 2;
+}
+
+message JsonEvalRequest {
+    repeated RuleSpec rules = 1;
+    JsonMutationSpec mutation = 2;
+    JsonOutputSpec output = 3;
+    uint32 max_flat_and_clauses = 4;
+}
+
+message JsonEvalResult {
+    repeated string matched_rule_ids = 1;
+    repeated string rejected_rule_ids = 2;
+    repeated string hard_failed_rule_ids = 3;
+    string parse_error = 4;
+    bool mutated = 5;
+    uint64 mutated_bytes_len = 6;
+}
+
+message PredicateSpec {
+    string kind = 1;
+    string path_engine = 2;
+    string path = 3;
+    string rule_engine = 4;
+    google.protobuf.Value rule = 5;
+}
+
+message PredicateSupportReport {
+    bool supported = 1;
+    bool streaming_safe = 2;
+    bool requires_materialize = 3;
+    string error_code = 4;
+    string error_message = 5;
+}
+
+message RunEvent {
+    enum Kind {
+        KIND_UNSPECIFIED = 0;
+        KIND_SPOOL_READY = 1;
+        KIND_WIN_CANDIDATE = 2;
+        KIND_FINISHED = 3;
+        KIND_ERROR = 4;
+    }
+
+    Kind kind = 1;
+    string rule_id = 2;
+    string spool_file_path = 3;
+    uint64 total_bytes = 4;
+    string error_code = 5;
+    string error_message = 6;
+}

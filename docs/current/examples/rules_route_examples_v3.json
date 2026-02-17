@@ -1,0 +1,362 @@
+[
+  {
+    "id": "orders_mock_inline_json",
+    "match": {
+      "method": [
+        "POST"
+      ],
+      "path": "^~ /api/orders/"
+    },
+    "actions": [
+      {
+        "id": "mock_orders_ok",
+        "do": "MOCK",
+        "response": {
+          "status_code": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "json": {
+            "ok": true,
+            "source": "minow"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "orders_proxy_mutators_inline",
+    "match": {
+      "method": [
+        "POST"
+      ],
+      "path": "^~ /api/orders/"
+    },
+    "actions": [
+      {
+        "id": "proxy_orders_primary",
+        "do": "PROXY",
+        "request_modify": {
+          "set_headers": {
+            "x-tenant": "{tenant}"
+          },
+          "set_target": {
+            "scheme": "https",
+            "host": "orders.primary.internal",
+            "path": "/v2/orders"
+          }
+        },
+        "response_match": {
+          "status_code": {
+            "in": [
+              200,
+              201
+            ]
+          }
+        },
+        "response_modify": {
+          "set_headers": {
+            "x-source": "proxy"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "orders_proxy_timeout_inline_handler",
+    "match": {
+      "method": [
+        "POST"
+      ],
+      "path": "^~ /api/orders/"
+    },
+    "actions": [
+      {
+        "id": "proxy_with_timeout_fallback",
+        "do": "PROXY",
+        "request_modify": {
+          "set_target": {
+            "scheme": "https",
+            "host": "orders.primary.internal",
+            "path": "/v2/orders"
+          }
+        },
+        "on_timeout": {
+          "do": "MOCK",
+          "id": "mock_timeout_inline",
+          "response": {
+            "status_code": 504,
+            "json": {
+              "error": "upstream timeout"
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "orders_proxy_tls_on_event",
+    "match": {
+      "method": [
+        "POST"
+      ],
+      "path": "^~ /api/orders/"
+    },
+    "actions": [
+      {
+        "id": "proxy_tls_guard",
+        "do": "PROXY",
+        "request_modify": {
+          "set_target": {
+            "scheme": "https",
+            "host": "orders.primary.internal",
+            "path": "/v2/orders"
+          }
+        },
+        "on_tls_error": {
+          "on_event": "mock_tls_fallback"
+        }
+      },
+      {
+        "id": "mock_tls_fallback",
+        "do": "MOCK",
+        "response": {
+          "status_code": 525,
+          "json": {
+            "error": "tls handshake failed"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "orders_mock_dataset_one",
+    "match": {
+      "method": [
+        "GET"
+      ],
+      "path": "^~ /api/orders/",
+      "headers": [
+        {
+          "key": "x-tenant",
+          "eq": "qa",
+          "bind": "tenant"
+        }
+      ],
+      "query": [
+        {
+          "key": "order_id",
+          "exists": true,
+          "bind": "order_id"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "id": "mock_from_dataset_single",
+        "do": "MOCK",
+        "dataset": {
+          "source": "http_responses",
+          "lookup": {
+            "mode": "one",
+            "key": {
+              "tenant": "{tenant}",
+              "order_id": "{order_id}",
+              "variant": "fallback"
+            },
+            "on_not_exists": "skip_step"
+          }
+        },
+        "response": {
+          "status_code": 200,
+          "headers": "{dataset.headers}",
+          "json": "{dataset.json}"
+        }
+      },
+      {
+        "id": "mock_dataset_single_last",
+        "do": "MOCK",
+        "response": {
+          "status_code": 200,
+          "json": {
+            "fallback": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "products_mock_dataset_bulk_iterator",
+    "match": {
+      "method": [
+        "GET"
+      ],
+      "path": "^~ /api/products/",
+      "query": [
+        {
+          "key": "tenant",
+          "exists": true,
+          "bind": "tenant"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "id": "mock_products_bulk",
+        "do": "MOCK",
+        "dataset": {
+          "source": "products_dataset",
+          "result_shape": "flat",
+          "lookup": {
+            "mode": "many",
+            "keys": [
+              {
+                "tenant": "{tenant}",
+                "product_id": "A-100"
+              },
+              {
+                "tenant": "{tenant}",
+                "product_id": "B-200"
+              }
+            ],
+            "on_not_exists": "skip_step",
+            "not_found_scope": "all",
+            "allow_many_per_key": true
+          }
+        },
+        "response": {
+          "status_code": 200,
+          "json": "{dataset[*].json}"
+        }
+      },
+      {
+        "id": "mock_products_bulk_fallback",
+        "do": "MOCK",
+        "response": {
+          "status_code": 200,
+          "json": []
+        }
+      }
+    ]
+  },
+  {
+    "id": "legacy_redirect_route",
+    "match": {
+      "method": "GET",
+      "path": "= /legacy/users"
+    },
+    "actions": [
+      {
+        "do": "REDIRECT",
+        "status_code": 307,
+        "url": "https://new.example.internal/v2/users"
+      }
+    ]
+  },
+  {
+    "id": "orders_with_variables_cast",
+    "match": {
+      "method": [
+        "POST"
+      ],
+      "path": "^~ /api/orders/",
+      "query": [
+        {
+          "key": "attempt",
+          "gte": 1,
+          "bind": "attempt"
+        },
+        {
+          "key": "product_ids",
+          "exists": true,
+          "bind": "product_ids"
+        }
+      ]
+    },
+    "variables": [
+      {
+        "var": "product_ids",
+        "cast": "list",
+        "separator": ",",
+        "item_cast": "string",
+        "on_error": "use_default",
+        "default": []
+      }
+    ],
+    "actions": [
+      {
+        "id": "mock_with_variables",
+        "do": "MOCK",
+        "response": {
+          "status_code": 200,
+          "json": {
+            "attempt": "{attempt}",
+            "product_ids": "{product_ids}"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "search_body_predicates_grouped",
+    "match": {
+      "method": [
+        "POST"
+      ],
+      "path": "^~ /api/search/",
+      "body": {
+        "mode": "all",
+        "predicates": [
+          {
+            "kind": "json",
+            "path": "request.tenant",
+            "exists": true,
+            "bind": "tenant"
+          },
+          {
+            "mode": "any",
+            "predicates": [
+              {
+                "kind": "json",
+                "path": "request.kind",
+                "eq": "orders"
+              },
+              {
+                "kind": "json",
+                "path": "request.kind",
+                "eq": "products"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "actions": [
+      {
+        "id": "proxy_search",
+        "do": "PROXY",
+        "request_modify": {
+          "set_target": {
+            "scheme": "https",
+            "host": "search.internal",
+            "path": "/v1/search"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "route_with_actions_catalog_refs",
+    "match": {
+      "method": [
+        "POST"
+      ],
+      "path": "^~ /api/payments/"
+    },
+    "actions": [
+      "proxy_primary",
+      "mock_dataset_fallback",
+      "mock_inline_last"
+    ]
+  }
+]

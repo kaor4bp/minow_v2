@@ -1,0 +1,265 @@
+{
+  "schema_version": 3,
+  "settings": {
+    "routing": {
+      "tiebreak": "route_rank_then_priority_then_rule_order"
+    },
+    "budget_defaults": {
+      "max_body_bytes": 10485760,
+      "max_spool_bytes": 52428800,
+      "max_action_time_ms": 3000,
+      "max_rule_time_ms": 10000,
+      "max_store_lookup_keys": 10000
+    },
+    "egress_policy": {
+      "allowed_hosts": [
+        "orders.primary.internal",
+        "new.example.internal"
+      ],
+      "allowed_schemes": [
+        "https"
+      ]
+    },
+    "state_lock_defaults": {
+      "wait_timeout_ms": 1500,
+      "lease_ms": 5000,
+      "poll_interval_ms": 25
+    },
+    "dataset_lookup_defaults": {
+      "not_found_scope": "all"
+    }
+  },
+  "datasets": {
+    "external_orders": {
+      "key_field": "id",
+      "value_kind": "object",
+      "ttl_seconds": 86400
+    },
+    "http_responses": {
+      "key_field": "composite",
+      "value_kind": "http_response"
+    }
+  },
+  "state_machines": {
+    "checkout": {
+      "initial": "STARTED",
+      "lock": {
+        "wait_timeout_ms": 1200,
+        "lease_ms": 5000,
+        "poll_interval_ms": 25
+      },
+      "phases": {
+        "STARTED": {
+          "on": {
+            "selected": "UPSTREAM_IN_FLIGHT",
+            "success": "PAYMENT_DRAFT_CREATED",
+            "response_mismatch": "RETRY_ALLOWED",
+            "timeout": "UPSTREAM_TIMEOUT",
+            "tls_error": "TLS_ERROR",
+            "network_error": "UPSTREAM_ERROR",
+            "failure": "UPSTREAM_FAILED"
+          }
+        },
+        "RETRY_ALLOWED": {
+          "on": {
+            "selected": "UPSTREAM_RETRY_IN_FLIGHT",
+            "success": "PAYMENT_DRAFT_CREATED",
+            "timeout": "RETRY_EXHAUSTED",
+            "failure": "RETRY_FAILED"
+          }
+        }
+      }
+    }
+  },
+  "mutators": {
+    "req_proxy_orders": {
+      "set_headers": {
+        "x-tenant": "{tenant}"
+      },
+      "set_target": {
+        "scheme": "https",
+        "host": "orders.primary.internal",
+        "path": "/v2/orders/{order_id}"
+      }
+    },
+    "resp_proxy_orders": {
+      "set_headers": {
+        "x-source": "proxy"
+      }
+    }
+  },
+  "actions_catalog": {
+    "proxy_primary": {
+      "id": "proxy_primary",
+      "do": "PROXY",
+      "request_modify": "req_proxy_orders",
+      "response_match": {
+        "status_code": {
+          "in": [
+            200,
+            201
+          ]
+        }
+      },
+      "response_modify": "resp_proxy_orders",
+      "state": {
+        "machine": "checkout",
+        "allow_phases": [
+          "STARTED",
+          "RETRY_ALLOWED"
+        ],
+        "lock": {
+          "wait_timeout_ms": 1500,
+          "lease_ms": 5000
+        }
+      },
+      "on_timeout": {
+        "on_event": "mock_timeout"
+      },
+      "on_tls_error": {
+        "on_event": "mock_tls"
+      }
+    },
+    "mock_timeout": {
+      "id": "mock_timeout",
+      "do": "MOCK",
+      "response": {
+        "status_code": 504,
+        "body": {
+          "error": "upstream timeout"
+        }
+      }
+    },
+    "mock_tls": {
+      "id": "mock_tls",
+      "do": "MOCK",
+      "response": {
+        "status_code": 525,
+        "body": {
+          "error": "tls handshake failed"
+        }
+      }
+    },
+    "mock_dataset_fallback": {
+      "id": "mock_dataset_fallback",
+      "do": "MOCK",
+      "dataset": {
+        "source": "http_responses",
+        "result_shape": "flat",
+        "lookup": {
+          "mode": "one",
+          "key": {
+            "tenant": "{tenant}",
+            "order_id": "{order_id}",
+            "variant": "fallback"
+          },
+          "on_not_exists": "skip_step",
+          "not_found_scope": "all",
+          "allow_many_per_key": false
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "headers": "{dataset.headers}",
+        "json": "{dataset.json}"
+      },
+      "response_modify": "resp_proxy_orders",
+      "state": {
+        "machine": "checkout",
+        "allow_phases": [
+          "STARTED",
+          "RETRY_ALLOWED"
+        ]
+      }
+    },
+    "mock_inline_last": {
+      "id": "mock_inline_last",
+      "do": "MOCK",
+      "response": {
+        "status_code": 200,
+        "body": {
+          "fallback": true
+        }
+      }
+    }
+  },
+  "routes": [
+    {
+      "id": "flow_orders",
+      "match": {
+        "method": [
+          "GET",
+          "POST"
+        ],
+        "path": "^~ /api/orders/",
+        "headers": [
+          {
+            "key": "x-tenant",
+            "eq": "qa",
+            "bind": "tenant"
+          }
+        ],
+        "query": [
+          {
+            "key": "product_ids",
+            "exists": true,
+            "bind": "product_ids"
+          }
+        ],
+        "body": {
+          "mode": "all",
+          "predicates": [
+            {
+              "kind": "json",
+              "path": "order.id",
+              "exists": true,
+              "bind": "order_id"
+            }
+          ]
+        }
+      },
+      "variables": [
+        {
+          "var": "product_ids",
+          "cast": "list",
+          "separator": ",",
+          "item_cast": "string",
+          "on_error": "use_default",
+          "default": []
+        }
+      ],
+      "actions": [
+        "proxy_primary",
+        "mock_dataset_fallback",
+        "mock_inline_last"
+      ]
+    },
+    {
+      "id": "redirect_legacy",
+      "match": {
+        "method": "GET",
+        "path": "/legacy/users/{user_id}"
+      },
+      "actions": [
+        {
+          "do": "REDIRECT",
+          "status_code": 307,
+          "url": "https://new.example.internal/v2/users/{user_id}"
+        }
+      ]
+    }
+  ],
+  "listen_taps": [
+    {
+      "id": "listen_orders",
+      "match": {
+        "method": "POST",
+        "path": "^~ /api/orders/"
+      },
+      "capture": {
+        "request_body": true,
+        "response_body": false
+      }
+    }
+  ]
+}
